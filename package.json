@@ -17,6 +17,7 @@
     "e2e": "playwright test",
     "astro": "astro"
   },
+  "overrides": { "svgo@4.1.0": { "css-what": "8.1.0" } },
   "dependencies": {
     "@astrojs/check": "^0.9.6",
     "@astrojs/mdx": "^4.3.13",
