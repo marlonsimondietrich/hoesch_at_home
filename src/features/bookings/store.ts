@@ -1,6 +1,6 @@
 import { getFirestore } from "firebase-admin/firestore";
 import { initFirebaseAdmin } from "../../lib/firebase";
-import { Booking, BookingMetadata, NewBooking, toDateString } from "./types";
+import { type Booking, type BookingMetadata, type NewBooking, toDateString } from "./types";
 
 const BOOKINGS_COLLECTION = "bookings";
 const METADATA_COLLECTION = "metadata";

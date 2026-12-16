@@ -1,5 +1,5 @@
 import ical from "node-ical";
-import { NewBooking, toDateString } from "../bookings/types";
+import { type NewBooking, toDateString } from "../bookings/types";
 
 type IcalEvent = {
   type?: string;

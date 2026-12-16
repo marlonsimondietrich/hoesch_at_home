@@ -1,9 +1,9 @@
 import {
-  Booking,
-  BookingErrorCode,
-  BookingSource,
+  type Booking,
+  type BookingErrorCode,
+  type BookingSource,
   BOOKING_SOURCES,
-  NewBooking,
+  type NewBooking,
   compareDateStrings,
   isDateString,
 } from "./types";
