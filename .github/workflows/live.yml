@@ -2,6 +2,10 @@ name: Live release
 on:
   workflow_dispatch:
     inputs:
+      approved_target:
+        description: Enter the exact approved HTTPS production URL
+        type: string
+        required: true
       approved_sha:
         description: Full reviewed commit SHA on the default branch
         type: string
@@ -29,11 +33,13 @@ jobs:
       - name: Require explicit authorization and successful preview for this commit
         env:
           GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.approved_target }}
           APPROVED: ${{ inputs.approved_sha }}
           APPROVAL: ${{ inputs.approval }}
           CONFIRM: ${{ inputs.confirm_live }}
         run: |
           test "$CONFIRM" = true
+          test "$TARGET" = "https://marlonsimondietrich.github.io/hoesch_at_home"
           test "$GITHUB_REF" = 'refs/heads/main'
           test "$APPROVED" = "$GITHUB_SHA"
           [[ "$APPROVAL" =~ [^[:space:]] ]]
@@ -53,38 +59,23 @@ jobs:
           package-manager-cache: false
       - run: npm install --global npm@11.16.0
       - run: npm ci --no-audit --no-fund
-      - run: npm run build
+      - run: npm run build -- --site https://marlonsimondietrich.github.io --base /hoesch_at_home
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
         with:
           path: ./dist
   publish:
-    needs: authorize
-    environment: production
+    needs: build
     runs-on: ubuntu-latest
+    environment: github-pages
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - name: Require the reviewed project-specific live integration
-        env:
-          LIVE_ORIGIN: ${{ vars.LIVE_ORIGIN }}
-        run: |
-          test -f .github/production.json || { echo '::error::No approved live target registered.'; exit 1; }
-          node -e 'const t=require("./.github/production.json"); const u=new URL(t.origin); if(u.protocol!=="https:" || u.origin!==process.env.LIVE_ORIGIN || u.hostname.endsWith(".workers.dev"))process.exit(1)'
-          test -f scripts/publish-live.mjs
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
-        with:
-          node-version: '22.24.0'
-          package-manager-cache: false
-      - run: npm install --global npm@11.16.0 && npm ci
-      - name: Verify the approved head immediately before publication
+      - name: Recheck the approved revision after waiting for approval
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
-      - name: Publish and verify the approved commit
-        env:
-          LIVE_ORIGIN: ${{ vars.LIVE_ORIGIN }}
-          LIVE_DEPLOY_TOKEN: ${{ secrets.LIVE_DEPLOY_TOKEN }}
-          APPROVED_SHA: ${{ inputs.approved_sha }}
-        run: node scripts/publish-live.mjs
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.html_url | sub("^http:";"https:") | rtrimstr("/")')" = "https://marlonsimondietrich.github.io/hoesch_at_home"
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e

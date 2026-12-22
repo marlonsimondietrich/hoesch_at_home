@@ -58,16 +58,25 @@ const link=origin+(pr?'/_review/'+number:'/')
 const probes=new Set(['/','/_version','/index.html',new URL(link).pathname])
 for(const p of probes)assert.equal((await fetch(origin+p,{redirect:'manual'})).status,401)
 // The same short-lived identity may only read this exact deployed commit.
-const proof=await fetch(origin+'/_version',{headers:{Authorization:'Bearer '+jwt},redirect:'error'})
+const verifyHeaders={Authorization:'Bearer '+jwt}
+if(pr){
+ const selected=await fetch(link,{headers:verifyHeaders,redirect:'manual'})
+ assert.equal(selected.status,303)
+ assert.equal(new URL(selected.headers.get('location'),link).href,origin+'/')
+ const cookie=selected.headers.get('set-cookie')?.split(';')[0]
+ assert.equal(cookie,'__Host-vp='+number)
+ verifyHeaders.Cookie=cookie
+}
+const proof=await fetch(origin+'/_version',{headers:verifyHeaders,redirect:'error'})
 assert.equal(proof.status,200)
 assert.equal((await proof.json()).sha,env.GITHUB_SHA)
 const examples=['/index.html',...Object.keys(files).filter(k=>k.endsWith('.html') && k!='/index.html').slice(0,2)]
 const asset=Object.keys(files).find(k=>/\.(?:css|js|webp|svg)$/.test(k))
 if(asset)examples.push(asset)
-if(site==='loistl')examples.push('/kontakt/index.html','/__release.json')
+for(const key of ['/de/index.html','/kontakt/index.html','/__release.json'])if(files[key])examples.push(key)
 for(const key of new Set(examples)){
- const suffix=key.replace(/index[.]html$/,'')
- const response=await fetch(origin+suffix.split('/').map(encodeURIComponent).join('/'),{headers:{Authorization:'Bearer '+jwt},redirect:'error'})
+ const suffix=key.replace(/\/index[.]html$/,'/').replace(/^(?!\/404\.html$)(.+)\.html$/,'$1')
+ const response=await fetch(origin+suffix.split('/').map(encodeURIComponent).join('/'),{headers:verifyHeaders,redirect:'error'})
  assert.equal(response.status,200,key)
  assert.equal(response.headers.get('X-Preview-Commit'),env.GITHUB_SHA)
  assert.match(response.headers.get('X-Robots-Tag'),/noindex/)

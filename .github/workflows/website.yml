@@ -39,11 +39,18 @@ jobs:
       - name: Hand off static files for the exact run
         if: >-
           (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) && !startsWith(github.head_ref, 'dependabot/'))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: website-${{ github.sha }}
-          path: dist
+          path: |
+            dist
+            !dist/**/*.map
+            !dist/**/*.{pem,env,key,sql,sqlite}
+            !dist/**/_worker.js
+            !dist/**/_headers
+            !dist/**/_redirects
+            !dist/**/_routes.json
           retention-days: 1
           if-no-files-found: error
           overwrite: true
@@ -52,12 +59,13 @@ jobs:
     needs: checks
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) && !startsWith(github.head_ref, 'dependabot/'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       id-token: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -68,10 +76,20 @@ jobs:
         with:
           name: website-${{ github.sha }}
           path: preview-site
+      - name: Only transfer the current integration or PR revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state=="open") | .merge_commit_sha')" = "$GITHUB_SHA"
+          else
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          fi
       - name: Upload static files without running application code
         env:
           PREVIEW_SITE: alt
           PREVIEW_BRANCH: main
         run: |
-          echo '98e528eeff00ed5cea521e2ea5cfb8039dcacff66deffd6442ae8da70e701a70  .github/scripts/upload.mjs' | sha256sum --check
+          echo 'ffdcdd7ac8ea2cac2e29e4d4fdf2acf132f0fa2f7578e928e17770076eb8c4a0  .github/scripts/upload.mjs' | sha256sum --check
           node .github/scripts/upload.mjs
