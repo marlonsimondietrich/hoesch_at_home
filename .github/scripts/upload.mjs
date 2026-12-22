@@ -53,6 +53,10 @@ for(let n=0;n*size<total;n+=4){
  for(let i=n;i<n+4&&i*size<total;i++)batch.push(put(i,data.subarray(i*size,(i+1)*size)))
  await Promise.all(batch)
 }
+// Recheck after the last uploaded chunk. The storage transaction also rejects stale run IDs.
+const endpoint=pr?'pulls/'+number:'git/ref/heads/'+env.PREVIEW_BRANCH
+const query=pr?'select(.state=="open") | .merge_commit_sha':'.object.sha'
+assert.equal(execFileSync('gh',['api','repos/'+env.GITHUB_REPOSITORY+'/'+endpoint,'--jq',query],{encoding:'utf8'}).trim(),env.GITHUB_SHA)
 await put('commit',JSON.stringify({files,total}))
 const link=origin+(pr?'/_review/'+number:'/')
 const probes=new Set(['/','/_version','/index.html',new URL(link).pathname])

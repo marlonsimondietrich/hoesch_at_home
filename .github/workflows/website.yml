@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      pages: read
     env:
       ASTRO_TELEMETRY_DISABLED: '1'
       WRANGLER_SEND_METRICS: 'false'
@@ -31,6 +32,11 @@ jobs:
       - run: npm install --global npm@11.16.0
       - run: npm ci --no-audit --no-fund
       - run: npm audit
+      - name: Refuse automatic GitHub Pages publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type)" = workflow
       - name: Website tests and build
         shell: bash
         run: |
@@ -46,7 +52,7 @@ jobs:
           test -z "$rejected"
       - name: Hand off static files for the exact run
         if: >-
-          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          (github.event_name == 'push' && github.repository == 'marlonsimondietrich/hoesch_at_home' && github.ref == 'refs/heads/main') ||
           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && !endsWith(github.actor, '[bot]') && !endsWith(github.triggering_actor, '[bot]') && (github.event.pull_request.user.login == 'marlonsimondietrich' || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)) && !startsWith(github.head_ref, 'dependabot/'))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -69,8 +75,11 @@ jobs:
           compression-level: 1
   preview:
     needs: checks
+    concurrency:
+      group: preview-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: false
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'push' && github.repository == 'marlonsimondietrich/hoesch_at_home' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && !endsWith(github.actor, '[bot]') && !endsWith(github.triggering_actor, '[bot]') && (github.event.pull_request.user.login == 'marlonsimondietrich' || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)) && !startsWith(github.head_ref, 'dependabot/'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -100,8 +109,9 @@ jobs:
           fi
       - name: Upload static files without running application code
         env:
+          GH_TOKEN: ${{ github.token }}
           PREVIEW_SITE: alt
           PREVIEW_BRANCH: main
         run: |
-          echo '818602fe1bd8632a344c410545f1a8a547b4160656770d3425a37c2f62751ece  .github/scripts/upload.mjs' | sha256sum --check
+          echo '43c965f8e1654b5cff7e8734bc79294dd42f5d27b8880f5aff37d1b3acdca901  .github/scripts/upload.mjs' | sha256sum --check
           node .github/scripts/upload.mjs
