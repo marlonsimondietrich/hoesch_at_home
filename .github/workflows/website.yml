@@ -1,0 +1,77 @@
+name: Website
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: ['main']
+permissions:
+  contents: read
+concurrency:
+  group: website-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+      WRANGLER_SEND_METRICS: 'false'
+      FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - run: npm install --global npm@11.16.0
+      - run: npm ci --no-audit --no-fund
+      - run: npm audit
+      - name: Website tests and build
+        shell: bash
+        run: |
+          npm run check
+          npm run build
+      - name: Hand off static files for the exact run
+        if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: website-${{ github.sha }}
+          path: dist
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 1
+  preview:
+    needs: checks
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/upload.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: website-${{ github.sha }}
+          path: preview-site
+      - name: Upload static files without running application code
+        env:
+          PREVIEW_SITE: alt
+          PREVIEW_BRANCH: main
+        run: |
+          echo '98e528eeff00ed5cea521e2ea5cfb8039dcacff66deffd6442ae8da70e701a70  .github/scripts/upload.mjs' | sha256sum --check
+          node .github/scripts/upload.mjs
