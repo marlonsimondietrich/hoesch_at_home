@@ -77,5 +77,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.html_url | sub("^http:";"https:") | rtrimstr("/")')" = "https://marlonsimondietrich.github.io/hoesch_at_home"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq 'select(.build_type=="workflow" and .https_enforced==true) | .html_url | sub("^http:";"https:") | rtrimstr("/")')" = "https://marlonsimondietrich.github.io/hoesch_at_home"
       - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e

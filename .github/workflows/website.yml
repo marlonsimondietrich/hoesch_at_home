@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: website-${{ github.event_name }}-${{ github.ref }}
+  group: website-${{ github.event_name }}-${{ github.ref }}-${{ github.run_attempt }}
   cancel-in-progress: true
 jobs:
   checks:
@@ -35,18 +35,30 @@ jobs:
         shell: bash
         run: |
           npm run check
+          npm run build -- --site https://marlonsimondietrich.github.io --base /hoesch_at_home
+          grep -Fq 'href="/hoesch_at_home/en/"' dist/index.html
+          grep -Fq 'href="/hoesch_at_home/"' dist/en/index.html
           npm run build
+      - name: Reject sensitive files and symlinks before artifact upload
+        run: |
+          test -d dist
+          rejected=$(find dist \( -type l -o -iname '*.env*' -o -iname '*.pem' -o -iname '*.key' -o -iname '*.sql' -o -iname '*.sqlite*' \) -print -quit)
+          test -z "$rejected"
       - name: Hand off static files for the exact run
         if: >-
           (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) && !startsWith(github.head_ref, 'dependabot/'))
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && !endsWith(github.actor, '[bot]') && !endsWith(github.triggering_actor, '[bot]') && (github.event.pull_request.user.login == 'marlonsimondietrich' || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)) && !startsWith(github.head_ref, 'dependabot/'))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: website-${{ github.sha }}
           path: |
             dist
             !dist/**/*.map
-            !dist/**/*.{pem,env,key,sql,sqlite}
+            !dist/**/*.pem
+            !dist/**/*.env
+            !dist/**/*.key
+            !dist/**/*.sql
+            !dist/**/*.sqlite
             !dist/**/_worker.js
             !dist/**/_headers
             !dist/**/_redirects
@@ -59,7 +71,7 @@ jobs:
     needs: checks
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) && !startsWith(github.head_ref, 'dependabot/'))
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && !endsWith(github.actor, '[bot]') && !endsWith(github.triggering_actor, '[bot]') && (github.event.pull_request.user.login == 'marlonsimondietrich' || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)) && !startsWith(github.head_ref, 'dependabot/'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -91,5 +103,5 @@ jobs:
           PREVIEW_SITE: alt
           PREVIEW_BRANCH: main
         run: |
-          echo 'ffdcdd7ac8ea2cac2e29e4d4fdf2acf132f0fa2f7578e928e17770076eb8c4a0  .github/scripts/upload.mjs' | sha256sum --check
+          echo '818602fe1bd8632a344c410545f1a8a547b4160656770d3425a37c2f62751ece  .github/scripts/upload.mjs' | sha256sum --check
           node .github/scripts/upload.mjs

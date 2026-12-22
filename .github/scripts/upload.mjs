@@ -74,8 +74,13 @@ const examples=['/index.html',...Object.keys(files).filter(k=>k.endsWith('.html'
 const asset=Object.keys(files).find(k=>/\.(?:css|js|webp|svg)$/.test(k))
 if(asset)examples.push(asset)
 for(const key of ['/de/index.html','/kontakt/index.html','/__release.json'])if(files[key])examples.push(key)
+const anonymous=verifyHeaders.Cookie ? {Cookie:verifyHeaders.Cookie} : {}
+for(const route of new Set([...probes,...examples.map(k=>k.split('/').map(encodeURIComponent).join('/'))])){
+ assert.equal((await fetch(origin+route,{headers:anonymous,redirect:'manual'})).status,401,route)
+}
 for(const key of new Set(examples)){
  const suffix=key.replace(/\/index[.]html$/,'/').replace(/^(?!\/404\.html$)(.+)\.html$/,'$1')
+ assert.equal((await fetch(origin+suffix.split('/').map(encodeURIComponent).join('/'),{headers:anonymous,redirect:'manual'})).status,401,key)
  const response=await fetch(origin+suffix.split('/').map(encodeURIComponent).join('/'),{headers:verifyHeaders,redirect:'error'})
  assert.equal(response.status,200,key)
  assert.equal(response.headers.get('X-Preview-Commit'),env.GITHUB_SHA)
