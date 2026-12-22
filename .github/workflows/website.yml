@@ -50,6 +50,10 @@ jobs:
           test -d dist
           rejected=$(find dist \( -type l -o -iname '*.env*' -o -iname '*.pem' -o -iname '*.key' -o -iname '*.sql' -o -iname '*.sqlite*' \) -print -quit)
           test -z "$rejected"
+      - name: Record the reviewed static content digests
+        run: |
+          cd dist
+          printf 'VP_CONTENT %s %s %s\n' "$GITHUB_SHA" 'index.html' "$(sha256sum index.html | cut -d' ' -f1)"
       - name: Hand off static files for the exact run
         if: >-
           (github.event_name == 'push' && github.repository == 'marlonsimondietrich/hoesch_at_home' && github.ref == 'refs/heads/main') ||
