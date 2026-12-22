@@ -1,0 +1,142 @@
+name: Website
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: ['main']
+permissions:
+  contents: read
+concurrency:
+  group: website-${{ github.event_name }}-${{ github.ref }}-${{ github.run_attempt }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: read
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+      WRANGLER_SEND_METRICS: 'false'
+      FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - run: npm install --global npm@11.16.0
+      - run: npm ci --no-audit --no-fund
+      - run: npm audit
+      - name: Refuse automatic GitHub Pages publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type)" = workflow
+      - name: Website tests and build
+        shell: bash
+        run: |
+          npm run check
+          npm run build -- --site https://marlonsimondietrich.github.io --base /hoesch_at_home
+          grep -Fq 'href="/hoesch_at_home/en/"' dist/index.html
+          grep -Fq 'href="/hoesch_at_home/"' dist/en/index.html
+          npm run build
+      - name: Reject sensitive files and symlinks before artifact upload
+        run: |
+          test -d dist
+          rejected=$(find dist \( -type l -o -iname '*.env*' -o -iname '*.pem' -o -iname '*.key' -o -iname '*.sql' -o -iname '*.sqlite*' \) -print -quit)
+          test -z "$rejected"
+      - name: Record the reviewed static content digests
+        run: |
+          cd dist
+          printf 'VP_CONTENT %s %s %s\n' "$GITHUB_SHA" 'index.html' "$(sha256sum index.html | cut -d' ' -f1)"
+      - name: Hand off static files for the exact run
+        if: >-
+          (github.event_name == 'push' && github.repository == 'marlonsimondietrich/hoesch_at_home' && github.ref == 'refs/heads/main') ||
+          (github.event_name == 'pull_request' && github.repository == 'marlonsimondietrich/hoesch_at_home' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && !endsWith(github.actor, '[bot]') && !endsWith(github.triggering_actor, '[bot]') && (github.event.pull_request.user.login == 'marlonsimondietrich' || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)) && !startsWith(github.head_ref, 'dependabot/'))
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: website-${{ github.sha }}
+          path: |
+            dist
+            !dist/**/*.map
+            !dist/**/*.pem
+            !dist/**/*.env
+            !dist/**/*.key
+            !dist/**/*.sql
+            !dist/**/*.sqlite
+            !dist/**/_worker.js
+            !dist/**/_headers
+            !dist/**/_redirects
+            !dist/**/_routes.json
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 1
+  current:
+    needs: checks
+    if: >-
+      (github.event_name == 'push' && github.repository == 'marlonsimondietrich/hoesch_at_home' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && github.repository == 'marlonsimondietrich/hoesch_at_home' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && !endsWith(github.actor, '[bot]') && !endsWith(github.triggering_actor, '[bot]') && (github.event.pull_request.user.login == 'marlonsimondietrich' || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)) && !startsWith(github.head_ref, 'dependabot/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Only transfer the current integration or PR revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state=="open") | .merge_commit_sha')" = "$GITHUB_SHA"
+          else
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          fi
+  preview:
+    needs: current
+    concurrency:
+      group: preview-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: false
+    if: >-
+      (github.event_name == 'push' && github.repository == 'marlonsimondietrich/hoesch_at_home' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && github.repository == 'marlonsimondietrich/hoesch_at_home' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && !endsWith(github.actor, '[bot]') && !endsWith(github.triggering_actor, '[bot]') && (github.event.pull_request.user.login == 'marlonsimondietrich' || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)) && !startsWith(github.head_ref, 'dependabot/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/upload.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: website-${{ github.sha }}
+          path: preview-site
+      - name: Only transfer the current integration or PR revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state=="open") | .merge_commit_sha')" = "$GITHUB_SHA"
+          else
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          fi
+      - name: Upload static files without running application code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_SITE: alt
+          PREVIEW_BRANCH: main
+        run: |
+          echo '43c965f8e1654b5cff7e8734bc79294dd42f5d27b8880f5aff37d1b3acdca901  .github/scripts/upload.mjs' | sha256sum --check
+          node .github/scripts/upload.mjs
