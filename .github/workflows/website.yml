@@ -73,8 +73,29 @@ jobs:
           if-no-files-found: error
           overwrite: true
           compression-level: 1
-  preview:
+  current:
     needs: checks
+    if: >-
+      (github.event_name == 'push' && github.repository == 'marlonsimondietrich/hoesch_at_home' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && !endsWith(github.actor, '[bot]') && !endsWith(github.triggering_actor, '[bot]') && (github.event.pull_request.user.login == 'marlonsimondietrich' || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)) && !startsWith(github.head_ref, 'dependabot/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Only transfer the current integration or PR revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state=="open") | .merge_commit_sha')" = "$GITHUB_SHA"
+          else
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          fi
+  preview:
+    needs: current
     concurrency:
       group: preview-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: false
